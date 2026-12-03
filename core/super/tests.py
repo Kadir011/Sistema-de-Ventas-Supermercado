@@ -56,3 +56,148 @@ class IdempotencyServiceTestCase(TestCase):
         missing = IdempotencyService().find_existing(uuid.uuid4())
         self.assertIsNone(missing)
 
+
+
+# ─────────────────────────────────────────────────────────────────────
+# Tests de los controles de seguridad corregidos (datos ficticios)
+# ─────────────────────────────────────────────────────────────────────
+import json
+from datetime import timedelta
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.exceptions import ValidationError
+from django.test import override_settings
+from django.urls import reverse
+from django.utils import timezone
+from core.security.models import User
+from core.security.validators import validate_image_upload, MAX_IMAGE_SIZE
+from core.super.form.profile import ProfileInfoForm
+from core.super.models import Product, SaleDetail
+from core.super.services.checkout_service import parse_quantity, mask_card, mask_account
+
+
+class ProfileEmailTakeoverTests(TestCase):
+    """#2: no se puede adoptar la ficha Customer de otra persona cambiando el email."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='ana_demo', email='ana@ejemplo.com', password='Clave-Demo-123!')
+        Customer.objects.create(dni='0000000001', email='ana@ejemplo.com', name='Ana')
+        Customer.objects.create(
+            dni='0000000002', email='victima@ejemplo.com', name='Victima',
+            discount_percentage=Decimal('20.00'),
+            discount_expiry=timezone.localdate() + timedelta(days=30))
+
+    def _form(self, email):
+        return ProfileInfoForm(data={
+            'first_name': 'Ana', 'last_name': 'Demo', 'email': email,
+            'phone_number': '', 'address': '', 'date_of_birth': '', 'gender': '',
+            'current_password': 'Clave-Demo-123!',
+        }, instance=self.user)
+
+    def test_rechaza_email_de_otro_customer(self):
+        form = self._form('VICTIMA@ejemplo.com')
+        self.assertFalse(form.is_valid())
+        self.assertIn('email', form.errors)
+
+    def test_permite_mantener_su_propio_email(self):
+        self.assertTrue(self._form('ana@ejemplo.com').is_valid())
+
+
+class MaskingTests(TestCase):
+    """#6: el servidor nunca guarda el número completo de tarjeta o cuenta."""
+
+    def test_tarjeta_completa_queda_enmascarada(self):
+        self.assertEqual(mask_card('4111111111111111'), '4111 XXXX XXXX 1111')
+        self.assertEqual(mask_card('4111 XXXX XXXX 1111'), '4111 XXXX XXXX 1111')
+        self.assertEqual(mask_card(''), '')
+
+    def test_cuenta_completa_queda_enmascarada(self):
+        self.assertEqual(mask_account('2200123456'), 'XXX456')
+        self.assertEqual(mask_account(None), '')
+
+
+class ParseQuantityTests(TestCase):
+    """#5: solo enteros entre 1 y el máximo."""
+
+    def test_valores_validos(self):
+        self.assertEqual(parse_quantity('1'), 1)
+        self.assertEqual(parse_quantity(1000), 1000)
+
+    def test_valores_invalidos(self):
+        for bad in (-5, 0, 1001, 'abc', None):
+            with self.assertRaises(ValueError):
+                parse_quantity(bad)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class AdminSalePriceTests(TestCase):
+    """#4 y #5: la venta del admin usa precios y totales del servidor."""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser(
+            username='admin_demo', email='admin@ejemplo.com', password='Clave-Demo-123!')
+        self.client.force_login(self.admin)
+        self.product = Product.objects.create(
+            name='Producto Demo', price=Decimal('10.00'), stock=50, barcode='0000000000001')
+
+    def _post(self, details, discount='0'):
+        payload = {'discount': discount, 'subtotal': '0.01', 'iva': '0', 'total': '0.01',
+                   'details': details}
+        return self.client.post(reverse('super:sale_create'), data=json.dumps(payload),
+                                content_type='application/json')
+
+    def test_ignora_precio_y_total_del_navegador(self):
+        resp = self._post([{'product': self.product.pk, 'quantity': 2,
+                            'price': '0.01', 'subtotal': '0.02'}])
+        self.assertEqual(resp.status_code, 200)
+        sale = Sale.objects.get()
+        detail = SaleDetail.objects.get(sale=sale)
+        self.assertEqual(detail.price, Decimal('10.00'))
+        self.assertEqual(sale.subtotal, Decimal('20.00'))
+        self.assertEqual(sale.total, Decimal('23.00'))
+
+    def test_cantidad_negativa_no_suma_stock_ni_deja_venta(self):
+        resp = self._post([{'product': self.product.pk, 'quantity': -100}])
+        self.assertEqual(resp.status_code, 400)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.stock, 50)
+        self.assertFalse(Sale.objects.exists())
+
+    def test_descuento_mayor_al_total_se_rechaza(self):
+        resp = self._post([{'product': self.product.pk, 'quantity': 1}], discount='999')
+        self.assertEqual(resp.status_code, 400)
+        self.assertFalse(Sale.objects.exists())
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class AccessControlTests(TestCase):
+    """#1: escáner con login y productos inactivos ocultos al público."""
+
+    def test_producto_inactivo_no_visible_para_visitante(self):
+        p = Product.objects.create(name='Oculto', price=Decimal('1.00'), state=False,
+                                   barcode='0000000000002')
+        resp = self.client.get(reverse('super:product_detail', args=[p.pk]))
+        self.assertEqual(resp.status_code, 404)
+
+    def test_escaner_exige_login(self):
+        resp = self.client.get(reverse('super:scan_barcode'))
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn(reverse('security:login'), resp['Location'])
+
+
+class ImageUploadValidatorTests(TestCase):
+    """#12: tamaño y extensión de imágenes subidas."""
+
+    def test_rechaza_imagen_grande(self):
+        big = SimpleUploadedFile('foto.jpg', b'0' * (MAX_IMAGE_SIZE + 1), content_type='image/jpeg')
+        with self.assertRaises(ValidationError):
+            validate_image_upload(big)
+
+    def test_rechaza_extension_no_permitida(self):
+        f = SimpleUploadedFile('foto.svg', b'<svg/>', content_type='image/svg+xml')
+        with self.assertRaises(ValidationError):
+            validate_image_upload(f)
+
+    def test_acepta_imagen_pequena(self):
+        f = SimpleUploadedFile('foto.png', b'0' * 100, content_type='image/png')
+        validate_image_upload(f)  # no lanza

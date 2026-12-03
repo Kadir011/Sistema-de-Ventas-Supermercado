@@ -2,6 +2,7 @@ from django import forms
 from django.forms import ModelForm
 from django.utils import timezone
 from core.super.models import Product
+from core.security.validators import validate_image_upload
 
 class ProductForm(ModelForm):
     def __init__(self, *args, **kwargs):
@@ -9,6 +10,13 @@ class ProductForm(ModelForm):
         self.fields['production_date'].initial = timezone.now()
         self.fields['expiration_date'].widget.attrs.update({'readonly': True})
         self.fields['state'].widget.attrs.update({'readonly': True})
+
+    def clean_image(self):
+        image = self.cleaned_data.get('image')
+        if not image:
+            raise forms.ValidationError("Debe subir una imagen del producto.")
+        validate_image_upload(image)
+        return image
 
     class Meta:
         model = Product

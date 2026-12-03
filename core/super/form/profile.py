@@ -1,6 +1,7 @@
 from django import forms
 from core.security.models import User
-from core.security.validators import validate_password_strength
+from core.super.models import Customer
+from core.security.validators import validate_password_strength, validate_image_upload
 
 
 class ProfileInfoForm(forms.ModelForm):
@@ -37,6 +38,10 @@ class ProfileInfoForm(forms.ModelForm):
         qs = User.objects.filter(email=email).exclude(pk=self.instance.pk)
         if qs.exists():
             raise forms.ValidationError('Este email ya está registrado por otro usuario.')
+        # Evita "adoptar" la ficha Customer (y su descuento) de otra persona
+        if email and email.lower() != (self.instance.email or '').lower() \
+                and Customer.objects.filter(email__iexact=email).exists():
+            raise forms.ValidationError('Este email ya está registrado.')
         return email
 
     def clean_phone_number(self):
@@ -54,6 +59,13 @@ class ProfileAvatarForm(forms.ModelForm):
     class Meta:
         model = User
         fields = ['image']
+
+    def clean_image(self):
+        image = self.cleaned_data.get('image')
+        if not image:
+            raise forms.ValidationError('Debe seleccionar una imagen.')
+        validate_image_upload(image)
+        return image
 
 
 class ProfilePasswordForm(forms.Form):

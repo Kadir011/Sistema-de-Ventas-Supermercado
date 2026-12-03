@@ -106,12 +106,18 @@ class ProductDeleteView(AdminRequiredMixin, DeleteView):
         context['back_url'] = self.success_url
         return context
 
-class ProductDetailView(DetailView, LoginRequiredMixin):
+class ProductDetailView(DetailView):
     """Vista para ver el detalle de un producto (Visitantes y Admin)"""
     
     model = Product
     template_name = 'super/products/product_detail.html'
     context_object_name = 'product'
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        if self.request.user.is_superuser:
+            return qs
+        return qs.filter(state=True)  # productos inactivos: solo admin
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

@@ -10,6 +10,7 @@ dar feedback en tiempo real sin depender de un roundtrip al servidor.
 
 import re
 from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import UploadedFile
 
 
 def validate_ecuadorian_cedula(value: str) -> None:
@@ -68,3 +69,18 @@ def validate_password_strength(value: str) -> None:
     failed = [label for _, label, check in PASSWORD_RULES if not check(value)]
     if failed:
         raise ValidationError('Tu contraseña debe incluir: ' + ', '.join(failed) + '.')
+
+
+MAX_IMAGE_SIZE = 2 * 1024 * 1024  # 2 MB
+ALLOWED_IMAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.webp')
+
+
+def validate_image_upload(file) -> None:
+    """Tamaño máximo y extensiones permitidas para fotos subidas."""
+    # Solo archivos nuevos: la imagen ya guardada (FieldFile) no se revalida
+    if not isinstance(file, UploadedFile):
+        return
+    if file.size > MAX_IMAGE_SIZE:
+        raise ValidationError('La imagen no puede superar los 2 MB.')
+    if not file.name.lower().endswith(ALLOWED_IMAGE_EXTENSIONS):
+        raise ValidationError('Formato no permitido. Usa JPG, PNG o WEBP.')

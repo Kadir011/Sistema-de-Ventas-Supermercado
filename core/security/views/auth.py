@@ -12,6 +12,7 @@ from django_ratelimit.decorators import ratelimit
 from django.utils.decorators import method_decorator
 
 
+@method_decorator(ratelimit(key='ip', rate='5/h', method='POST', block=True), name='post')
 class UserRegisterView(FormView):
     template_name = 'security/auth/signup.html'
     form_class = CustomerRegistrationForm
@@ -31,6 +32,7 @@ class UserRegisterView(FormView):
 
 
 @method_decorator(ratelimit(key='ip', rate='5/m', method='POST', block=True), name='post')
+@method_decorator(ratelimit(key='post:username', rate='5/m', method='POST', block=True), name='post')
 class UserLoginView(LoginView):
     template_name = 'security/auth/login.html'
     form_class = AuthenticationForm

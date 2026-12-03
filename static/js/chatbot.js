@@ -351,8 +351,14 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     /* ── Helpers ────────────────────────────────────────────── */
+    function escapeHtml(str) {
+        return String(str).replace(/[&<>"']/g, c => ({
+            "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        })[c]);
+    }
+
     function markdownToHtml(text) {
-        return text
+        return escapeHtml(text)
             .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
             .replace(/\*(.*?)\*/g, "<em>$1</em>")
             .replace(/\n\n/g, "</p><p class='mt-2'>")

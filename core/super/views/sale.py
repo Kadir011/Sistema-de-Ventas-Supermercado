@@ -13,16 +13,35 @@ from django.views.generic import ListView, CreateView, UpdateView, DeleteView, D
 from django.http import JsonResponse
 from django.db import transaction
 from django.db.models import Q, F, Sum
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from core.super.models import Sale, SaleDetail, Product, PaymentMethod
 from core.super.form.sale import SaleForm
 from core.super.services.idempotency_service import IdempotencyService
+from core.super.services.checkout_service import parse_quantity
 from django.http import HttpResponse
 from django.template.loader import get_template
 from django.shortcuts import render
 from xhtml2pdf import pisa
 from core.super.mixins.auth import AdminRequiredMixin
 from django.contrib.auth.mixins import LoginRequiredMixin
+
+IVA_RATE = Decimal('0.15')  # mismo valor que static/js/sale.js
+
+
+def _apply_server_totals(sale, discount_raw):
+    """Recalcula subtotal/IVA/total desde los detalles guardados (precio de BD)."""
+    subtotal = sum((d.subtotal for d in SaleDetail.objects.filter(sale=sale)), Decimal('0.00'))
+    iva = (subtotal * IVA_RATE).quantize(Decimal('0.01'))
+    try:
+        discount = Decimal(str(discount_raw or '0'))
+    except InvalidOperation:
+        raise ValueError('Descuento no válido.')
+    if discount < 0 or discount > subtotal + iva:
+        raise ValueError('Descuento no válido.')
+    sale.subtotal, sale.iva, sale.discount = subtotal, iva, discount
+    sale.total = subtotal + iva - discount
+    sale.save(update_fields=['subtotal', 'iva', 'discount', 'total'])
+
 
 class SaleListView(AdminRequiredMixin, ListView):
     """Vista para listar las ventas realizadas, con búsqueda y paginación"""
@@ -127,10 +146,6 @@ class SaleCreateView(AdminRequiredMixin, CreateView):
                 seller_id=data.get('seller'),
                 payment_id=data.get('payment'),
                 sale_date=data.get('sale_date'),
-                subtotal=Decimal(data.get('subtotal', '0')),
-                iva=Decimal(data.get('iva', '0')),
-                discount=Decimal(data.get('discount', '0')),
-                total=Decimal(data.get('total', '0')),
                 idempotency_key=idempotency_key,   # ← guardada en BD
             )
             sale.save()
@@ -145,7 +160,7 @@ class SaleCreateView(AdminRequiredMixin, CreateView):
                 product = Product.objects.select_for_update().get(
                     pk=detail.get('product')
                 )
-                quantity = int(detail.get('quantity', 1))
+                quantity = parse_quantity(detail.get('quantity', 1))
 
                 if product.stock < quantity:
                     raise ValueError(
@@ -157,8 +172,8 @@ class SaleCreateView(AdminRequiredMixin, CreateView):
                     sale=sale,
                     product=product,
                     quantity=quantity,
-                    price=Decimal(detail.get('price', '0')),
-                    subtotal=Decimal(detail.get('subtotal', '0'))
+                    price=product.price,
+                    subtotal=product.price * quantity,
                 )
                 
                 # Descuento atómico: usa F() para que la operación
@@ -167,11 +182,14 @@ class SaleCreateView(AdminRequiredMixin, CreateView):
                     stock=F('stock') - quantity
                 )
 
+            _apply_server_totals(sale, data.get('discount'))
             return JsonResponse({'success': True, 'redirect_url': str(self.success_url)})
 
         except ValueError as e:
+            transaction.set_rollback(True)
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
         except Exception as e:
+            transaction.set_rollback(True)
             return JsonResponse({'success': False, 'error': f'Error al procesar la venta: {str(e)}'}, status=500)
 
 
@@ -230,10 +248,6 @@ class SaleUpdateView(AdminRequiredMixin, UpdateView):
             sale.seller_id = data.get('seller')
             sale.payment_id = data.get('payment')
             sale.sale_date = data.get('sale_date')
-            sale.subtotal = Decimal(data.get('subtotal', '0'))
-            sale.iva = Decimal(data.get('iva', '0'))
-            sale.discount = Decimal(data.get('discount', '0'))
-            sale.total = Decimal(data.get('total', '0'))
             sale.save()
 
             old_details = SaleDetail.objects.filter(sale=sale)
@@ -252,7 +266,7 @@ class SaleUpdateView(AdminRequiredMixin, UpdateView):
                     )
                     old_detail.delete()  # ← eliminar antes de restaurar
                 else:
-                    new_quantity = int(new_details_dict[product_id].get('quantity', 1))
+                    new_quantity = parse_quantity(new_details_dict[product_id].get('quantity', 1))
                     if new_quantity != old_detail.quantity:
                         product = Product.objects.select_for_update().get(
                             pk=old_detail.product.pk
@@ -268,12 +282,7 @@ class SaleUpdateView(AdminRequiredMixin, UpdateView):
                             stock=F('stock') + stock_difference
                         )
                         old_detail.quantity = new_quantity
-                        old_detail.price = Decimal(
-                            new_details_dict[product_id].get('price', '0')
-                        )
-                        old_detail.subtotal = Decimal(
-                            new_details_dict[product_id].get('subtotal', '0')
-                        )
+                        old_detail.subtotal = old_detail.price * new_quantity
                         old_detail.save()
                         
             # Bloque 2: productos nuevos en edición            
@@ -282,7 +291,7 @@ class SaleUpdateView(AdminRequiredMixin, UpdateView):
                     product = Product.objects.select_for_update().get(
                         pk=int(product_id)
                     )
-                    quantity = int(new_detail.get('quantity', 1))
+                    quantity = parse_quantity(new_detail.get('quantity', 1))
                     if product.stock < quantity:
                         raise ValueError(
                             f"Stock insuficiente para '{product.name}'. "
@@ -290,20 +299,24 @@ class SaleUpdateView(AdminRequiredMixin, UpdateView):
                         )
                     SaleDetail.objects.create(
                         sale=sale, product=product, quantity=quantity,
-                        price=Decimal(new_detail.get('price', '0')),
-                        subtotal=Decimal(new_detail.get('subtotal', '0')),
+                        price=product.price,
+                        subtotal=product.price * quantity,
                     )
                     Product.objects.filter(pk=product.pk).update(
                         stock=F('stock') - quantity
                     )
 
+            _apply_server_totals(sale, data.get('discount'))
             return JsonResponse({'success': True, 'redirect_url': str(self.success_url)})
 
         except ValueError as e:
+            transaction.set_rollback(True)
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
         except json.JSONDecodeError as e:
+            transaction.set_rollback(True)
             return JsonResponse({'success': False, 'error': f'Error al decodificar JSON: {str(e)}'}, status=400)
         except Exception as e:
+            transaction.set_rollback(True)
             return JsonResponse({'success': False, 'error': f'Error al procesar la venta: {str(e)}'}, status=500)
 
 

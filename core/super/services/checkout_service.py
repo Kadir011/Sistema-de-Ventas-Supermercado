@@ -15,6 +15,29 @@ DISCOUNT_ELIGIBLE_PAYMENT_NAMES = {
     'tarjeta de débito',
 }
 
+MAX_QUANTITY = 1000
+
+def parse_quantity(value):
+    """Entero entre 1 y MAX_QUANTITY; si no, ValueError."""
+    try:
+        qty = int(value)
+    except (TypeError, ValueError):
+        raise ValueError('Cantidad no válida.')
+    if not 1 <= qty <= MAX_QUANTITY:
+        raise ValueError(f'La cantidad debe estar entre 1 y {MAX_QUANTITY}.')
+    return qty
+
+def mask_card(value):
+    """Solo primeros 4 y últimos 4 dígitos, nunca el número completo."""
+    digits = ''.join(ch for ch in (value or '') if ch.isdigit())
+    if len(digits) < 8:
+        return ''
+    return f"{digits[:4]} XXXX XXXX {digits[-4:]}"
+
+def mask_account(value):
+    digits = ''.join(ch for ch in (value or '') if ch.isdigit())
+    return f"XXX{digits[-3:]}" if len(digits) >= 3 else ''
+
 # Clase que se encarga de resolver el checkout (SRP - Single Responsibility Principle)
 class CheckoutService:
     """Orquesta la creación de una venta desde el carrito."""

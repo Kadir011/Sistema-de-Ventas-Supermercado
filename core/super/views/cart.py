@@ -14,7 +14,7 @@ import decimal
 import uuid
 from decimal import Decimal
 from core.super.models import Cart, CartItem, Product, Customer, PaymentMethod, ProductAffinity
-from core.super.services.checkout_service import CheckoutService
+from core.super.services.checkout_service import CheckoutService, mask_card, mask_account
 from core.super.services.payment_processors import get_processor
 from core.super.services.idempotency_service import IdempotencyService
 from django.db import transaction
@@ -54,7 +54,11 @@ def update_cart_item(request, item_id):
     """Actualiza la cantidad de un producto en el carrito."""
     if request.method == 'POST':
         cart_item = get_object_or_404(CartItem, pk=item_id, cart__user=request.user)
-        quantity = int(request.POST.get('quantity', 1))
+        try:
+            quantity = int(request.POST.get('quantity', 1))
+        except (TypeError, ValueError):
+            messages.error(request, 'Cantidad no válida')
+            return redirect('super:cart')
         if quantity <= 0:
             cart_item.delete()
             messages.info(request, 'Producto eliminado del carrito')
@@ -268,8 +272,8 @@ class CheckoutView(LoginRequiredMixin, TemplateView):
                 amount_received,
                 change,
                 idempotency_key,
-                card_number_masked=request.POST.get('card_number_masked'),
-                transfer_account_masked=request.POST.get('transfer_account_masked'),
+                card_number_masked=mask_card(request.POST.get('card_number_masked')),
+                transfer_account_masked=mask_account(request.POST.get('transfer_account_masked')),
             )
 
             service.register_items(sale, items)

@@ -98,6 +98,7 @@ CACHES = {
 # correctamente. Si en el futuro escalas a más de un worker/instancia,
 # hay que migrar a Redis (ej. Upstash) para que el límite sea confiable.
 SILENCED_SYSTEM_CHECKS = ['django_ratelimit.E003']
+RATELIMIT_IP_META_KEY = 'core.security.client_ip.get_client_ip'
 
 # Configuración del modelo de usuario personalizado
 AUTH_USER_MODEL = 'security.User'
