@@ -201,3 +201,125 @@ class ImageUploadValidatorTests(TestCase):
     def test_acepta_imagen_pequena(self):
         f = SimpleUploadedFile('foto.png', b'0' * 100, content_type='image/png')
         validate_image_upload(f)  # no lanza
+
+
+# ─────────────────────────────────────────────────────────────────────
+# Ronda 3 · CSRF, carrito por POST, contacto, errores y webhook
+# ─────────────────────────────────────────────────────────────────────
+import hashlib
+import hmac
+from unittest.mock import patch
+from django.core import mail
+from django.core.cache import cache
+from django.contrib.messages import get_messages
+from django.test import Client
+from core.super.models import Cart, CartItem
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class ChatbotCsrfTests(TestCase):
+    def test_post_sin_token_csrf_es_rechazado(self):
+        client = Client(enforce_csrf_checks=True)
+        resp = client.post(reverse('super:chatbot_api'), data='{"message": "hola"}',
+                           content_type='application/json')
+        self.assertEqual(resp.status_code, 403)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class CartPostOnlyTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='cliente_demo', email='c@ejemplo.com',
+                                             password='Clave-Demo-123!')
+        self.client.force_login(self.user)
+        self.product = Product.objects.create(name='Producto Demo', price=Decimal('2.00'),
+                                              stock=10, barcode='0000000000003')
+
+    def test_get_no_modifica_el_carrito(self):
+        resp = self.client.get(reverse('super:add_to_cart', args=[self.product.pk]))
+        self.assertEqual(resp.status_code, 405)
+        self.assertFalse(CartItem.objects.exists())
+
+    def test_post_agrega_al_carrito(self):
+        resp = self.client.post(reverse('super:add_to_cart', args=[self.product.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(CartItem.objects.get().quantity, 1)
+
+    def test_eliminar_solo_por_post(self):
+        cart = Cart.objects.create(user=self.user)
+        item = CartItem.objects.create(cart=cart, product=self.product, quantity=1)
+        self.assertEqual(self.client.get(reverse('super:remove_from_cart', args=[item.pk])).status_code, 405)
+        self.assertTrue(CartItem.objects.filter(pk=item.pk).exists())
+        self.client.post(reverse('super:remove_from_cart', args=[item.pk]))
+        self.assertFalse(CartItem.objects.filter(pk=item.pk).exists())
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, EMAIL_HOST_USER='buzon@ejemplo.com',
+                   DEFAULT_FROM_EMAIL='no-reply@ejemplo.com',
+                   EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
+class ContactFormTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def _post(self, **overrides):
+        data = {'name': 'Persona Demo', 'email': 'persona@ejemplo.com',
+                'subject': 'Consulta', 'message': 'Hola'}
+        data.update(overrides)
+        return self.client.post(reverse('super:contact'), data)
+
+    def test_html_del_usuario_llega_escapado(self):
+        self._post(message='<a href="http://malo.ejemplo">clic</a>')
+        self.assertEqual(len(mail.outbox), 1)
+        html = mail.outbox[0].alternatives[0][0]
+        self.assertNotIn('<a href="http://malo.ejemplo">', html)
+        self.assertIn('&lt;a href=', html)
+        self.assertEqual(mail.outbox[0].reply_to, ['persona@ejemplo.com'])
+
+    def test_email_invalido_no_se_envia(self):
+        self._post(email='no-es-un-email')
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_limite_de_envios(self):
+        for _ in range(5):
+            self._post()
+        self.assertEqual(self._post().status_code, 403)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class ErrorLeakTests(TestCase):
+    def test_checkout_no_muestra_detalle_interno(self):
+        user = User.objects.create_user(username='cliente_err', email='e@ejemplo.com',
+                                        password='Clave-Demo-123!')
+        self.client.force_login(user)
+        with patch.object(Cart.objects, 'get', side_effect=RuntimeError('secreto-interno')):
+            resp = self.client.post(reverse('super:checkout'), {'accepted_terms': 'on'})
+        msgs = ' '.join(str(m) for m in get_messages(resp.wsgi_request))
+        self.assertNotIn('secreto-interno', msgs)
+        self.assertIn('No pudimos procesar la compra', msgs)
+
+    def test_detalle_venta_inexistente_da_404(self):
+        admin = User.objects.create_superuser(username='admin_err', email='a@ejemplo.com',
+                                              password='Clave-Demo-123!')
+        self.client.force_login(admin)
+        self.assertEqual(self.client.get(reverse('super:sale_detail', args=[999999])).status_code, 404)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, WHATSAPP_APP_SECRET='secreto-ficticio')
+class WhatsAppWebhookTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.client = Client(enforce_csrf_checks=True)
+        self.body = json.dumps({'entry': [{'changes': [{'value': {'statuses': []}}]}]})
+
+    def test_firma_invalida_403(self):
+        resp = self.client.post(reverse('super:whatsapp_webhook'), data=self.body,
+                                content_type='application/json',
+                                HTTP_X_HUB_SIGNATURE_256='sha256=000')
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn(b'Firma', resp.content)
+
+    def test_firma_valida_pasa_sin_csrf(self):
+        sig = hmac.new(b'secreto-ficticio', self.body.encode(), hashlib.sha256).hexdigest()
+        resp = self.client.post(reverse('super:whatsapp_webhook'), data=self.body,
+                                content_type='application/json',
+                                HTTP_X_HUB_SIGNATURE_256=f'sha256={sig}')
+        self.assertEqual(resp.status_code, 200)

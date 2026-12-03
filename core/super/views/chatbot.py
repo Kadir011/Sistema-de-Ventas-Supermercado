@@ -6,7 +6,6 @@ import json
 from django.conf import settings
 from django.http import JsonResponse
 from django.views import View
-from django.views.decorators.csrf import csrf_exempt
 from django.utils.decorators import method_decorator
 from django_ratelimit.decorators import ratelimit
 from core.super.services.chat_context import (
@@ -184,7 +183,6 @@ Tu objetivo principal: CONVERTIR al visitante en cliente registrado.
 # Vista principal del chatbot
 # ─────────────────────────────────────────────────────────────────
 
-@method_decorator(csrf_exempt, name='dispatch')
 @method_decorator(ratelimit(key='ip', rate='10/m', method='POST', block=True), name='post')
 class ChatbotProxyView(View):
     """
@@ -267,7 +265,6 @@ class ChatbotProxyView(View):
 # Endpoint de resumen ejecutivo (GET — para el frontend al abrir el chat)
 # ─────────────────────────────────────────────────────────────────
 
-@method_decorator(csrf_exempt, name='dispatch')
 class ChatbotSummaryView(View):
     """
     GET /chatbot/summary/
@@ -296,4 +293,4 @@ class ChatbotSummaryView(View):
                 'data': get_customer_quick_summary(user),
             }) 
             resp['Cache-Control'] = 'no-store, no-cache, must-revalidate'
-            return resp 
+            return resp

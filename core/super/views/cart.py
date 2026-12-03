@@ -17,9 +17,10 @@ from core.super.models import Cart, CartItem, Product, Customer, PaymentMethod, 
 from core.super.services.checkout_service import CheckoutService, mask_card, mask_account
 from core.super.services.payment_processors import get_processor
 from core.super.services.idempotency_service import IdempotencyService
-from django.db import transaction
+from django.views.decorators.http import require_POST
 
 
+@require_POST
 @login_required
 def add_to_cart(request, product_id):
     """Agrega un producto al carrito del usuario."""
@@ -49,6 +50,7 @@ def add_to_cart(request, product_id):
     return JsonResponse({'success': True, 'cart_count': cart.get_item_count()})
 
 
+@require_POST
 @login_required
 def update_cart_item(request, item_id):
     """Actualiza la cantidad de un producto en el carrito."""
@@ -74,6 +76,7 @@ def update_cart_item(request, item_id):
     return redirect('super:cart')
 
 
+@require_POST
 @login_required
 def remove_from_cart(request, item_id):
     """Elimina un producto del carrito del usuario."""

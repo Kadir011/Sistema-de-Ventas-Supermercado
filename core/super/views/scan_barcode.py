@@ -69,5 +69,5 @@ class ScannerTemplate(LoginRequiredMixin, TemplateView):
             logger.error(f"Error inesperado en scanner: {str(e)}")
             return JsonResponse({
                 'success': False, 
-                'error': f'Error del servidor: {str(e)}'
+                'error': 'Error del servidor.'
             })

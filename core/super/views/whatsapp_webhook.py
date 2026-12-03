@@ -9,6 +9,7 @@ from core.super.services.ai_client import GeminiAIClient
 from core.super.services.whatsapp_service import WhatsAppService
 from core.super.views.chatbot import _build_customer_prompt, _build_guest_prompt
 from django_ratelimit.decorators import ratelimit
+from django.views.decorators.csrf import csrf_exempt
 
 User = get_user_model()
 
@@ -25,7 +26,7 @@ def _verify_signature(request) -> bool:
     HMAC-SHA256 que Meta envía en el header contra una firma calculada
     localmente con el App Secret (nunca se comparan directo por timing attack)."""
     signature_header = request.headers.get('X-Hub-Signature-256', '')
-    if not signature_header.startswith('sha256='):
+    if not signature_header.startswith('sha256=') or not settings.WHATSAPP_APP_SECRET:
         return False
 
     expected_signature = signature_header.split('sha256=')[1]
@@ -38,6 +39,7 @@ def _verify_signature(request) -> bool:
     return hmac.compare_digest(expected_signature, computed_signature)
 
 
+@csrf_exempt
 @ratelimit(key='ip', rate='30/m', method='POST', block=True)
 def whatsapp_webhook(request):
     if request.method == 'GET':
@@ -56,7 +58,7 @@ def _verify_webhook(request):
     challenge = request.GET.get('hub.challenge')
 
     if mode == 'subscribe' and token == settings.WHATSAPP_VERIFY_TOKEN:
-        return HttpResponse(challenge)
+        return HttpResponse(challenge, content_type='text/plain')
     return HttpResponse('Token inválido', status=403)
 
 

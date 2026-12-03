@@ -14,6 +14,10 @@ from django.http import JsonResponse
 from django.db import transaction
 from django.db.models import Q, F, Sum
 from decimal import Decimal, InvalidOperation
+from django.http import Http404
+import logging
+
+logger = logging.getLogger(__name__)
 from core.super.models import Sale, SaleDetail, Product, PaymentMethod
 from core.super.form.sale import SaleForm
 from core.super.services.idempotency_service import IdempotencyService
@@ -188,9 +192,10 @@ class SaleCreateView(AdminRequiredMixin, CreateView):
         except ValueError as e:
             transaction.set_rollback(True)
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
-        except Exception as e:
+        except Exception:
             transaction.set_rollback(True)
-            return JsonResponse({'success': False, 'error': f'Error al procesar la venta: {str(e)}'}, status=500)
+            logger.exception('Error al procesar la venta')
+            return JsonResponse({'success': False, 'error': 'Error al procesar la venta.'}, status=500)
 
 
 class SaleUpdateView(AdminRequiredMixin, UpdateView):
@@ -314,10 +319,11 @@ class SaleUpdateView(AdminRequiredMixin, UpdateView):
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
         except json.JSONDecodeError as e:
             transaction.set_rollback(True)
-            return JsonResponse({'success': False, 'error': f'Error al decodificar JSON: {str(e)}'}, status=400)
-        except Exception as e:
+            return JsonResponse({'success': False, 'error': 'Datos enviados no válidos.'}, status=400)
+        except Exception:
             transaction.set_rollback(True)
-            return JsonResponse({'success': False, 'error': f'Error al procesar la venta: {str(e)}'}, status=500)
+            logger.exception('Error al procesar la venta')
+            return JsonResponse({'success': False, 'error': 'Error al procesar la venta.'}, status=500)
 
 
 class SaleDeleteView(AdminRequiredMixin, DeleteView):
@@ -373,8 +379,9 @@ class ProductView(AdminRequiredMixin, View):
                 for product in products
             ]
             return JsonResponse(products_list, safe=False)
-        except Exception as e:
-            return JsonResponse({'error': str(e)}, status=500)
+        except Exception:
+            logger.exception('Error en la búsqueda de productos')
+            return JsonResponse({'error': 'Error al buscar productos.'}, status=500)
 
 
 class SalePDFView(LoginRequiredMixin, View):
@@ -410,8 +417,9 @@ class SalePDFView(LoginRequiredMixin, View):
             if pisa_status.err:
                 return HttpResponse('Ocurrió un error al generar el PDF', status=400)
             return response
-        except Exception as e:
-            return HttpResponse(f'Error: {str(e)}', status=500)
+        except Exception:
+            logger.exception('Error al generar el PDF de la venta')
+            return HttpResponse('Ocurrió un error al generar el PDF', status=500)
 
 
 class SaleDetailView(AdminRequiredMixin, DetailView):
@@ -435,5 +443,8 @@ class SaleDetailView(AdminRequiredMixin, DetailView):
                 }
             }
             return render(request, self.template_name, context)
-        except Exception as e:
-            return HttpResponse(f'Error: {str(e)}')
+        except Http404:
+            raise
+        except Exception:
+            logger.exception('Error al mostrar el detalle de la venta')
+            return HttpResponse('Ocurrió un error al mostrar la venta', status=500)

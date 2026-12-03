@@ -12,6 +12,14 @@ from django.conf import settings
 from django.utils import timezone
 from datetime import timedelta
 from core.super.mixins.auth import AdminRequiredMixin
+from django.utils.decorators import method_decorator
+from django.utils.html import escape
+from django.core.validators import validate_email
+from django.core.exceptions import ValidationError
+from django_ratelimit.decorators import ratelimit
+import logging
+
+logger = logging.getLogger(__name__)
 
 class HomeView(TemplateView):
     """ Vista principal de la página principal o HomePage. """
@@ -68,6 +76,7 @@ class AboutView(TemplateView):
     """
     template_name = 'components/about.html'
 
+@method_decorator(ratelimit(key='ip', rate='5/h', method='POST', block=True), name='post')
 class ContactView(View):
     """ 
     Vista de la página de contacto o ContactPage, con formulario de contacto y envío de correo electrónico. 
@@ -85,13 +94,32 @@ class ContactView(View):
         subject_form = request.POST.get('subject', '').strip()
         message_body = request.POST.get('message', '').strip()
 
+        # Validación en servidor
+        error = None
+        if not all([full_name, user_email, subject_form, message_body]):
+            error = 'Completa todos los campos.'
+        elif len(full_name) > 100 or len(subject_form) > 150 or len(message_body) > 5000:
+            error = 'Alguno de los campos es demasiado largo.'
+        else:
+            try:
+                validate_email(user_email)
+            except ValidationError:
+                error = 'Ingresa un email válido.'
+        if error:
+            messages.error(request, error)
+            return render(request, self.template_name, {'title': 'Contáctanos'})
+
+        # Versiones escapadas solo para el HTML del correo
+        h_name, h_email = escape(full_name), escape(user_email)
+        h_subject, h_message = escape(subject_form), escape(message_body)
+
         # 2. Fecha y hora actuales
         now    = timezone.localtime(timezone.now())
         date_str = now.strftime('%d/%m/%Y')
         time_str = now.strftime('%H:%M hrs')
 
         # 3. Inicial para el avatar
-        initial = full_name[0].upper() if full_name else '?'
+        initial = escape(full_name[0].upper()) if full_name else '?'
 
         # 4. Cuerpo HTML del correo
         html_content = f"""<!DOCTYPE html>
@@ -163,19 +191,19 @@ class ContactView(View):
     <div class="sender-card">
       <div class="sender-avatar">{initial}</div>
       <div>
-        <div class="sender-name">{full_name}</div>
-        <div class="sender-email">{user_email}</div>
+        <div class="sender-name">{h_name}</div>
+        <div class="sender-email">{h_email}</div>
       </div>
     </div>
 
     <div class="section-label">Asunto del mensaje</div>
     <div class="subject-row">
-      <div class="subject-text">{subject_form}</div>
+      <div class="subject-text">{h_subject}</div>
     </div>
 
     <div class="section-label">Mensaje</div>
     <div class="message-box">
-      <div class="message-text">{message_body}</div>
+      <div class="message-text">{h_message}</div>
     </div>
 
     <div class="meta-row">
@@ -196,7 +224,7 @@ class ContactView(View):
     <hr class="divider" />
 
     <div class="cta-wrap">
-      <a href="mailto:{user_email}" class="cta-btn">&#9993;&#65039; Responder al cliente</a>
+      <a href="mailto:{h_email}" class="cta-btn">&#9993;&#65039; Responder al cliente</a>
     </div>
 
   </div>
@@ -233,7 +261,7 @@ class ContactView(View):
                 body=text_content,
                 from_email=settings.DEFAULT_FROM_EMAIL,   # Siempre el remitente autenticado
                 to=[settings.EMAIL_HOST_USER],
-                reply_to=[f"{full_name} <{user_email}>"], # "Responder a" apunta al cliente
+                reply_to=[user_email], # "Responder a" apunta al cliente
             )
             email.attach_alternative(html_content, "text/html")
             email.send()
@@ -241,8 +269,9 @@ class ContactView(View):
             messages.success(request, '¡Tu mensaje ha sido enviado con éxito!')
             return redirect('super:contact')
 
-        except Exception as e:
-            messages.error(request, f'Error al procesar el envío: {str(e)}')
+        except Exception:
+            logger.exception('Error enviando el formulario de contacto')
+            messages.error(request, 'No pudimos enviar tu mensaje. Inténtalo más tarde.')
             return render(request, self.template_name, {'title': 'Contáctanos'})
 
 
