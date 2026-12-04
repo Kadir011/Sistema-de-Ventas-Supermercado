@@ -13,11 +13,14 @@ from django.db.models import F
 import decimal
 import uuid
 from decimal import Decimal
+import logging
 from core.super.models import Cart, CartItem, Product, Customer, PaymentMethod, ProductAffinity
 from core.super.services.checkout_service import CheckoutService, mask_card, mask_account
 from core.super.services.payment_processors import get_processor
 from core.super.services.idempotency_service import IdempotencyService
 from django.views.decorators.http import require_POST
+
+logger = logging.getLogger(__name__)
 
 
 @require_POST
@@ -291,9 +294,13 @@ class CheckoutView(LoginRequiredMixin, TemplateView):
         except PaymentMethod.DoesNotExist:
             messages.error(request, 'Método de pago inválido')
             return redirect('super:checkout')
-        except (ValueError, decimal.ConversionSyntax) as e:
-            messages.error(request, f'Error en los datos numéricos: {str(e)}')
+        except ValueError as e:
+            messages.error(request, f'Error en los datos: {e}')
             return redirect('super:checkout')
-        except Exception as e:
-            messages.error(request, f'Error al procesar la compra: {str(e)}')
+        except decimal.InvalidOperation:
+            messages.error(request, 'Revisa los montos ingresados.')
+            return redirect('super:checkout')
+        except Exception:
+            logger.exception('Error inesperado en el checkout')
+            messages.error(request, 'No pudimos procesar la compra. Inténtalo de nuevo.')
             return redirect('super:checkout')

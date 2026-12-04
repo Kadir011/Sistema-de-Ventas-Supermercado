@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Valores ficticios: la CI nunca usa Supabase, Gemini ni claves reales.
+# Los tests usan SQLite (ver config/settings.py, bloque "'test' in sys.argv").
+env:
+  DB_ENGINE: django.db.backends.sqlite3
+  DB_DATABASE: ci_db.sqlite3
+  SECRET_KEY: ci-solo-para-pruebas-no-es-secreto-0123456789abcdefghij
+  GEMINI_API_KEY: ci-clave-falsa
+  DEBUG: "False"
+  ALLOWED_HOSTS: localhost
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  tests:
+    name: Chequeos y tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"   # misma versión que el Dockerfile
+          cache: pip
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt ruff
+
+      - name: Errores de sintaxis y nombres no definidos (ruff)
+        run: ruff check --select E9,F63,F7,F82 --exclude env,venv .
+
+      - name: Chequeo general de Django
+        run: python manage.py check
+
+      - name: Migraciones pendientes
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: Configuración de producción
+        run: python manage.py check --deploy --fail-level ERROR
+
+      - name: Tests
+        run: python manage.py test core --verbosity 2
+
+  dependencias:
+    name: Vulnerabilidades en dependencias
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # No bloquea mientras se actualizan las dependencias; quítalo después.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: pip-audit
+        run: |
+          python -m pip install --upgrade pip pip-audit
+          pip-audit -r requirements.txt --progress-spinner off
