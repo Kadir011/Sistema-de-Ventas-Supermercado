@@ -4,6 +4,10 @@ venv/
 venv3/
 .venv/
 ENV/
+# Cualquier otro entorno: env310/, env312/, venv_old/, .venv312/...
+env*/
+venv*/
+.venv*/
 
 # Cache de Python
 __pycache__/
@@ -65,4 +69,4 @@ README.md
 *.bak
 .cache/
 tmp/
-temp/ 
+temp/

@@ -8,6 +8,10 @@ ENV/
 env.bak/
 venv.bak/
 .venv/
+# Cualquier otro entorno: env310/, env312/, venv_old/, .venv312/...
+env*/
+venv*/
+.venv*/
 
 # ============================================================================
 # PYTHON & DJANGO

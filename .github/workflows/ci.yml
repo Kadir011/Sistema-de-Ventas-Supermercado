@@ -34,7 +34,7 @@ jobs:
 
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.10"   # misma versión que el Dockerfile
+          python-version: "3.12"   # misma versión que el Dockerfile
           cache: pip
 
       - name: Librerías del sistema (cairo, igual que el Dockerfile)
@@ -66,14 +66,12 @@ jobs:
     name: Vulnerabilidades en dependencias
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # No bloquea mientras se actualizan las dependencias; quítalo después.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v6
 
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.10"
+          python-version: "3.12"
 
       - name: Librerías del sistema (cairo, igual que el Dockerfile)
         run: |
