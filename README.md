@@ -368,33 +368,31 @@ The app went through a security audit covering access control, payments, input h
 
 ## 🗄️ Data model
 
+**Sales and inventory**
+
 ```mermaid
 erDiagram
-    USER ||--o{ SALE : "places (online)"
+    USER ||--o{ SALE : places
     USER ||--|| CART : owns
     CART ||--o{ CART_ITEM : contains
-    PRODUCT ||--o{ CART_ITEM : "added as"
-    CATEGORY |o--o{ PRODUCT : groups
-    BRAND |o--o{ PRODUCT : makes
-    CUSTOMER |o--o{ SALE : "billed to"
-    SELLER |o--o{ SALE : registers
-    PAYMENT_METHOD |o--o{ SALE : "paid with"
+    PRODUCT ||--o{ CART_ITEM : in
+    CATEGORY ||--o{ PRODUCT : groups
+    BRAND ||--o{ PRODUCT : makes
+    CUSTOMER ||--o{ SALE : billed
+    SELLER ||--o{ SALE : registers
+    PAYMENT_METHOD ||--o{ SALE : pays
     SALE ||--|{ SALE_DETAIL : has
-    PRODUCT |o--o{ SALE_DETAIL : "sold as"
-    CUSTOMER ||--o| CUSTOMER_INSIGHT : "segmented as"
-    CUSTOMER ||--o{ REPURCHASE_PATTERN : has
-    PRODUCT ||--o{ REPURCHASE_PATTERN : tracked
-    PRODUCT ||--o{ PRODUCT_AFFINITY : "bought with"
+    PRODUCT ||--o{ SALE_DETAIL : sold
 
     USER {
         string username
         string email UK
-        string user_type "admin or customer"
+        string user_type
     }
     PRODUCT {
         string name
-        decimal price "CHECK > 0"
-        int stock "CHECK >= 0"
+        decimal price
+        int stock
         string barcode UK
         date expiration_date
         bool state
@@ -402,17 +400,16 @@ erDiagram
     SALE {
         uuid idempotency_key UK
         datetime sale_date
-        decimal subtotal "CHECK >= 0"
-        decimal iva "CHECK >= 0"
-        decimal discount "CHECK >= 0"
-        decimal total "CHECK >= 0"
+        decimal subtotal
+        decimal iva
+        decimal discount
+        decimal total
         string card_number_masked
-        string transfer_account_masked
     }
     SALE_DETAIL {
-        int quantity "CHECK >= 1"
-        decimal price "CHECK >= 0"
-        decimal subtotal "CHECK >= 0"
+        int quantity
+        decimal price
+        decimal subtotal
     }
     CUSTOMER {
         string dni UK
@@ -421,8 +418,19 @@ erDiagram
         date discount_expiry
     }
     CART_ITEM {
-        int quantity "UNIQUE (cart, product)"
+        int quantity
     }
+```
+
+**Customer analytics**
+
+```mermaid
+erDiagram
+    CUSTOMER ||--o| CUSTOMER_INSIGHT : segment
+    CUSTOMER ||--o{ REPURCHASE_PATTERN : has
+    PRODUCT ||--o{ REPURCHASE_PATTERN : tracked
+    PRODUCT ||--o{ PRODUCT_AFFINITY : pairs
+
     CUSTOMER_INSIGHT {
         int recency_days
         int frequency_30d
@@ -440,7 +448,17 @@ erDiagram
     }
 ```
 
-`CHECK` and `UNIQUE` rules are real PostgreSQL constraints, so invalid data is rejected even if application code has a bug.
+**Database constraints** — real PostgreSQL rules, so invalid data is rejected even if application code has a bug:
+
+| Table | Constraint |
+|---|---|
+| `Product` | `price > 0` · `stock >= 0` · `barcode` unique |
+| `Sale` | `subtotal`, `iva`, `discount`, `total` `>= 0` · `idempotency_key` unique |
+| `SaleDetail` | `quantity >= 1` · `price >= 0` · `subtotal >= 0` |
+| `CartItem` | one row per (`cart`, `product`) |
+| `RepurchasePattern` · `ProductAffinity` | one row per (`customer`, `product`) · per (`product_a`, `product_b`) |
+| `Customer` · `User` | `dni` and `email` unique |
+
 
 ---
 
@@ -550,18 +568,19 @@ Every push and pull request to `main` runs [GitHub Actions](.github/workflows/ci
 
 ```mermaid
 flowchart LR
-    P(["push / PR to main"]) --> A
-    P --> G
-    subgraph J1["Job 1 · Checks and tests"]
-        direction LR
-        A["Install deps<br/>+ libcairo"] --> B["ruff · check<br/>migrations · check --deploy"] --> C["34 tests"]
-    end
-    subgraph J2["Job 2 · Dependencies"]
-        G["pip-audit<br/>requirements.txt"]
-    end
-    C --> OK{{"✅ ready to merge"}}
-    G --> OK
+    P(["push or PR to main"])
+    P --> A["Install dependencies"]
+    A --> B["Lint and Django checks"]
+    B --> C["Run 34 tests"]
+    P --> G["pip-audit"]
+    C --> M(["Ready to merge"])
+    G --> M
 ```
+
+| Job | Steps |
+|---|---|
+| **Checks and tests** | Install dependencies + `libcairo` · `ruff` (syntax errors) · `manage.py check` · missing-migration check · `check --deploy` · 34 tests |
+| **Dependencies** | `pip-audit` on `requirements.txt` — fails if any known vulnerability is found |
 
 CI uses fake values for every secret: it never connects to Supabase, Gemini or WhatsApp.
 
