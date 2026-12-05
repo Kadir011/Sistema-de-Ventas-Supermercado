@@ -115,37 +115,11 @@ Small supermarkets that sell both in-store and online usually stitch together tw
 
 ## 🏗️ Architecture
 
-```mermaid
-flowchart TB
-    subgraph Client["🌐 Browser"]
-        UI["Django templates · Tailwind CSS<br/>JS ES6+ · Chart.js · QuaggaJS"]
-    end
+<p align="center">
+  <img src="docs/diagrams/architecture.svg" alt="Architecture diagram"/>
+</p>
 
-    subgraph App["🐍 Django 5.2 — Render · Gunicorn · WhiteNoise"]
-        direction TB
-        MW["Middleware<br/>CSRF · sessions · auth · rate limiting"]
-        V["Thin views<br/>shop · cart · sales · reports · chatbot · webhook"]
-        S["Service layer<br/>CheckoutService · PaymentProcessor · IdempotencyService<br/>ChatContextDirector · AIClient · analytics services"]
-        M["ORM models<br/>CHECK and UNIQUE constraints"]
-        MW --> V --> S --> M
-    end
-
-    subgraph Ext["☁️ External services"]
-        DB[("PostgreSQL<br/>Supabase · Session Pooler")]
-        ST[("Supabase Storage<br/>S3-compatible media")]
-        AI["Google Gemini API"]
-        WA["WhatsApp Cloud API"]
-        MAIL["Gmail SMTP"]
-    end
-
-    UI -- "HTTPS" --> MW
-    M --> DB
-    S -- "images" --> ST
-    S -- "prompts" --> AI
-    S -- "messages" --> WA
-    V -- "contact form" --> MAIL
-    WA -- "signed webhook" --> MW
-```
+> Diagrams are SVG images generated from the Mermaid sources in [`docs/diagrams/`](docs/diagrams/).
 
 Views stay thin: they parse the request, call a service and render. Business rules — totals, discounts, payment handling, idempotency and AI context — live in `core/super/services/`, where they can be tested without HTTP.
 
@@ -165,44 +139,9 @@ Views stay thin: they parse the request, call a service and render. Business rul
 
 ### Design patterns
 
-```mermaid
-classDiagram
-    direction LR
-    class PaymentProcessor {
-        <<abstract>>
-        +calculate_received_and_change(total, post_data)
-    }
-    class CashPaymentProcessor
-    class CardPaymentProcessor
-    class TransferPaymentProcessor
-    PaymentProcessor <|-- CashPaymentProcessor
-    PaymentProcessor <|-- CardPaymentProcessor
-    PaymentProcessor <|-- TransferPaymentProcessor
-
-    class AIClient {
-        <<abstract>>
-        +generate(system_prompt, history, user_message)
-    }
-    class GeminiAIClient {
-        retries with exponential backoff
-    }
-    AIClient <|-- GeminiAIClient
-
-    class ChatContextDirector {
-        +build_for_role(role, user)
-    }
-    class StoreContextBuilder
-    class SalesContextBuilder
-    class CustomerContextBuilder
-    ChatContextDirector o-- StoreContextBuilder
-    ChatContextDirector o-- SalesContextBuilder
-    ChatContextDirector o-- CustomerContextBuilder
-
-    class IdempotencyService {
-        <<singleton>>
-        +find_existing(key)
-    }
-```
+<p align="center">
+  <img src="docs/diagrams/design-patterns.svg" alt="Design patterns class diagram"/>
+</p>
 
 | Pattern | Where | Why it earns its place |
 |---|---|---|
@@ -226,36 +165,9 @@ PAYMENT_PROCESSORS['billetera electrónica'] = WalletPaymentProcessor()
 
 **The fix is defense in depth — every layer helps, the database guarantees:**
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor C as Customer
-    participant B as Browser
-    participant V as CheckoutView
-    participant I as IdempotencyService
-    participant S as CheckoutService
-    participant DB as PostgreSQL
-
-    C->>B: Open checkout
-    B->>V: GET /carrito/checkout/
-    V-->>B: Form + hidden idempotency_key (UUID)
-    C->>B: Click "Pay" (twice)
-    Note over B: Button disabled after the first click
-    B->>V: POST with idempotency_key
-    V->>I: find_existing(key)
-    alt Sale with this key already exists
-        I-->>V: existing sale
-        V-->>B: Redirect to that order (no new sale)
-    else New key
-        V->>S: validate cart, totals and discount
-        S->>DB: BEGIN · SELECT … FOR UPDATE on products
-        S->>DB: INSERT sale (UNIQUE idempotency_key)
-        S->>DB: UPDATE stock = stock - qty
-        DB-->>S: COMMIT
-        Note over DB: A racing duplicate fails with<br/>IntegrityError and is redirected
-        V-->>B: Redirect to the new order
-    end
-```
+<p align="center">
+  <img src="docs/diagrams/checkout-sequence.svg" alt="Idempotent checkout sequence diagram"/>
+</p>
 
 Cart updates avoid read-modify-write races with a single atomic `UPDATE`:
 
@@ -276,20 +188,9 @@ with transaction.atomic():
 
 Admins assign a `discount_percentage` and a `discount_expiry` per customer. One model method decides whether the discount applies; checkout, the chatbot and the admin list all call it.
 
-```mermaid
-stateDiagram-v2
-    direction LR
-    [*] --> NoDiscount
-    NoDiscount --> Active: admin sets % and a future expiry
-    Active --> Expired: expiry date passes
-    Active --> NoDiscount: admin removes it
-    Expired --> Active: admin extends expiry
-    Expired --> NoDiscount: admin removes it
-    note right of Active
-        has_active_discount() is True
-        Applied at checkout
-    end note
-```
+<p align="center">
+  <img src="docs/diagrams/discount-states.svg" alt="Discount lifecycle state diagram"/>
+</p>
 
 | Invoice type | Payment method | Discount applied? |
 |---|---|:---:|
@@ -316,18 +217,9 @@ Transient Gemini errors are retried with exponential backoff before the user see
 
 Three services turn sales history into actions. They run on demand with `python manage.py recalculate_insights`.
 
-```mermaid
-flowchart LR
-    H[("Sale and SaleDetail<br/>history")] --> R["RFMSegmentationService"]
-    H --> MB["MarketBasketService"]
-    H --> RP["RepurchasePredictionService"]
-    R --> CI[("CustomerInsight<br/>segment")]
-    MB --> PA[("ProductAffinity<br/>A → B confidence")]
-    RP --> PT[("RepurchasePattern<br/>is_due")]
-    CI --> D["Discount suggestions<br/>for at-risk customers"]
-    PA --> X["“Bought together”<br/>recommendations"]
-    PT --> N["Restock reminders<br/>notify_repurchase_due"]
-```
+<p align="center">
+  <img src="docs/diagrams/customer-analytics.svg" alt="Customer analytics pipeline"/>
+</p>
 
 **RFM segmentation** — each customer lands in one segment based on recency and purchase frequency:
 
@@ -370,83 +262,15 @@ The app went through a security audit covering access control, payments, input h
 
 **Sales and inventory**
 
-```mermaid
-erDiagram
-    USER ||--o{ SALE : places
-    USER ||--|| CART : owns
-    CART ||--o{ CART_ITEM : contains
-    PRODUCT ||--o{ CART_ITEM : in
-    CATEGORY ||--o{ PRODUCT : groups
-    BRAND ||--o{ PRODUCT : makes
-    CUSTOMER ||--o{ SALE : billed
-    SELLER ||--o{ SALE : registers
-    PAYMENT_METHOD ||--o{ SALE : pays
-    SALE ||--|{ SALE_DETAIL : has
-    PRODUCT ||--o{ SALE_DETAIL : sold
-
-    USER {
-        string username
-        string email UK
-        string user_type
-    }
-    PRODUCT {
-        string name
-        decimal price
-        int stock
-        string barcode UK
-        date expiration_date
-        bool state
-    }
-    SALE {
-        uuid idempotency_key UK
-        datetime sale_date
-        decimal subtotal
-        decimal iva
-        decimal discount
-        decimal total
-        string card_number_masked
-    }
-    SALE_DETAIL {
-        int quantity
-        decimal price
-        decimal subtotal
-    }
-    CUSTOMER {
-        string dni UK
-        string email UK
-        decimal discount_percentage
-        date discount_expiry
-    }
-    CART_ITEM {
-        int quantity
-    }
-```
+<p align="center">
+  <img src="docs/diagrams/er-sales-inventory.svg" alt="Sales and inventory ER diagram"/>
+</p>
 
 **Customer analytics**
 
-```mermaid
-erDiagram
-    CUSTOMER ||--o| CUSTOMER_INSIGHT : segment
-    CUSTOMER ||--o{ REPURCHASE_PATTERN : has
-    PRODUCT ||--o{ REPURCHASE_PATTERN : tracked
-    PRODUCT ||--o{ PRODUCT_AFFINITY : pairs
-
-    CUSTOMER_INSIGHT {
-        int recency_days
-        int frequency_30d
-        decimal avg_ticket
-        string segment
-    }
-    REPURCHASE_PATTERN {
-        float avg_interval_days
-        date last_purchase_date
-        bool is_due
-    }
-    PRODUCT_AFFINITY {
-        int co_occurrence_count
-        float confidence
-    }
-```
+<p align="center">
+  <img src="docs/diagrams/er-customer-analytics.svg" alt="Customer analytics ER diagram"/>
+</p>
 
 **Database constraints** — real PostgreSQL rules, so invalid data is rejected even if application code has a bug:
 
@@ -566,16 +390,9 @@ Tests always use a temporary **SQLite** database, so they never touch your real 
 
 Every push and pull request to `main` runs [GitHub Actions](.github/workflows/ci.yml):
 
-```mermaid
-flowchart LR
-    P(["push or PR to main"])
-    P --> A["Install dependencies"]
-    A --> B["Lint and Django checks"]
-    B --> C["Run 34 tests"]
-    P --> G["pip-audit"]
-    C --> M(["Ready to merge"])
-    G --> M
-```
+<p align="center">
+  <img src="docs/diagrams/ci-pipeline.svg" alt="CI pipeline diagram"/>
+</p>
 
 | Job | Steps |
 |---|---|

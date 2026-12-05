@@ -1,0 +1,21 @@
+erDiagram
+    CUSTOMER ||--o| CUSTOMER_INSIGHT : segment
+    CUSTOMER ||--o{ REPURCHASE_PATTERN : has
+    PRODUCT ||--o{ REPURCHASE_PATTERN : tracked
+    PRODUCT ||--o{ PRODUCT_AFFINITY : pairs
+
+    CUSTOMER_INSIGHT {
+        int recency_days
+        int frequency_30d
+        decimal avg_ticket
+        string segment
+    }
+    REPURCHASE_PATTERN {
+        float avg_interval_days
+        date last_purchase_date
+        bool is_due
+    }
+    PRODUCT_AFFINITY {
+        int co_occurrence_count
+        float confidence
+    }

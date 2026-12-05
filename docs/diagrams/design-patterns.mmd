@@ -1,0 +1,36 @@
+classDiagram
+    direction LR
+    class PaymentProcessor {
+        <<abstract>>
+        +calculate_received_and_change(total, post_data)
+    }
+    class CashPaymentProcessor
+    class CardPaymentProcessor
+    class TransferPaymentProcessor
+    PaymentProcessor <|-- CashPaymentProcessor
+    PaymentProcessor <|-- CardPaymentProcessor
+    PaymentProcessor <|-- TransferPaymentProcessor
+
+    class AIClient {
+        <<abstract>>
+        +generate(system_prompt, history, user_message)
+    }
+    class GeminiAIClient {
+        retries with exponential backoff
+    }
+    AIClient <|-- GeminiAIClient
+
+    class ChatContextDirector {
+        +build_for_role(role, user)
+    }
+    class StoreContextBuilder
+    class SalesContextBuilder
+    class CustomerContextBuilder
+    ChatContextDirector o-- StoreContextBuilder
+    ChatContextDirector o-- SalesContextBuilder
+    ChatContextDirector o-- CustomerContextBuilder
+
+    class IdempotencyService {
+        <<singleton>>
+        +find_existing(key)
+    }

@@ -1,0 +1,8 @@
+flowchart LR
+    P(["push or PR to main"])
+    P --> A["Install dependencies"]
+    A --> B["Lint and Django checks"]
+    B --> C["Run 34 tests"]
+    P --> G["pip-audit"]
+    C --> M(["Ready to merge"])
+    G --> M

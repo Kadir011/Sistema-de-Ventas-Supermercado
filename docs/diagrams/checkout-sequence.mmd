@@ -1,0 +1,28 @@
+sequenceDiagram
+    autonumber
+    actor C as Customer
+    participant B as Browser
+    participant V as CheckoutView
+    participant I as IdempotencyService
+    participant S as CheckoutService
+    participant DB as PostgreSQL
+
+    C->>B: Open checkout
+    B->>V: GET /carrito/checkout/
+    V-->>B: Form + hidden idempotency_key (UUID)
+    C->>B: Click "Pay" (twice)
+    Note over B: Button disabled after the first click
+    B->>V: POST with idempotency_key
+    V->>I: find_existing(key)
+    alt Sale with this key already exists
+        I-->>V: existing sale
+        V-->>B: Redirect to that order (no new sale)
+    else New key
+        V->>S: validate cart, totals and discount
+        S->>DB: BEGIN · SELECT … FOR UPDATE on products
+        S->>DB: INSERT sale (UNIQUE idempotency_key)
+        S->>DB: UPDATE stock = stock - qty
+        DB-->>S: COMMIT
+        Note over DB: A racing duplicate fails with<br/>IntegrityError and is redirected
+        V-->>B: Redirect to the new order
+    end

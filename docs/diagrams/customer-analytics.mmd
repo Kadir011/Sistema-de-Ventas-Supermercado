@@ -1,0 +1,10 @@
+flowchart LR
+    H[("Sale and SaleDetail<br/>history")] --> R["RFMSegmentationService"]
+    H --> MB["MarketBasketService"]
+    H --> RP["RepurchasePredictionService"]
+    R --> CI[("CustomerInsight<br/>segment")]
+    MB --> PA[("ProductAffinity<br/>A → B confidence")]
+    RP --> PT[("RepurchasePattern<br/>is_due")]
+    CI --> D["Discount suggestions<br/>for at-risk customers"]
+    PA --> X["“Bought together”<br/>recommendations"]
+    PT --> N["Restock reminders<br/>notify_repurchase_due"]

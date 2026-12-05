@@ -1,0 +1,12 @@
+stateDiagram-v2
+    direction LR
+    [*] --> NoDiscount
+    NoDiscount --> Active: admin sets % and a future expiry
+    Active --> Expired: expiry date passes
+    Active --> NoDiscount: admin removes it
+    Expired --> Active: admin extends expiry
+    Expired --> NoDiscount: admin removes it
+    note right of Active
+        has_active_discount() is True
+        Applied at checkout
+    end note

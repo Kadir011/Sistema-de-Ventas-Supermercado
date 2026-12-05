@@ -1,0 +1,29 @@
+flowchart TB
+    subgraph Client["🌐 Browser"]
+        UI["Django templates · Tailwind CSS<br/>JS ES6+ · Chart.js · QuaggaJS"]
+    end
+
+    subgraph App["🐍 Django 5.2 — Render · Gunicorn · WhiteNoise"]
+        direction TB
+        MW["Middleware<br/>CSRF · sessions · auth · rate limiting"]
+        V["Thin views<br/>shop · cart · sales · reports · chatbot · webhook"]
+        S["Service layer<br/>CheckoutService · PaymentProcessor · IdempotencyService<br/>ChatContextDirector · AIClient · analytics services"]
+        M["ORM models<br/>CHECK and UNIQUE constraints"]
+        MW --> V --> S --> M
+    end
+
+    subgraph Ext["☁️ External services"]
+        DB[("PostgreSQL<br/>Supabase · Session Pooler")]
+        ST[("Supabase Storage<br/>S3-compatible media")]
+        AI["Google Gemini API"]
+        WA["WhatsApp Cloud API"]
+        MAIL["Gmail SMTP"]
+    end
+
+    UI -- "HTTPS" --> MW
+    M --> DB
+    S -- "images" --> ST
+    S -- "prompts" --> AI
+    S -- "messages" --> WA
+    V -- "contact form" --> MAIL
+    WA -- "signed webhook" --> MW

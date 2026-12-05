@@ -1,0 +1,49 @@
+erDiagram
+    USER ||--o{ SALE : places
+    USER ||--|| CART : owns
+    CART ||--o{ CART_ITEM : contains
+    PRODUCT ||--o{ CART_ITEM : in
+    CATEGORY ||--o{ PRODUCT : groups
+    BRAND ||--o{ PRODUCT : makes
+    CUSTOMER ||--o{ SALE : billed
+    SELLER ||--o{ SALE : registers
+    PAYMENT_METHOD ||--o{ SALE : pays
+    SALE ||--|{ SALE_DETAIL : has
+    PRODUCT ||--o{ SALE_DETAIL : sold
+
+    USER {
+        string username
+        string email UK
+        string user_type
+    }
+    PRODUCT {
+        string name
+        decimal price
+        int stock
+        string barcode UK
+        date expiration_date
+        bool state
+    }
+    SALE {
+        uuid idempotency_key UK
+        datetime sale_date
+        decimal subtotal
+        decimal iva
+        decimal discount
+        decimal total
+        string card_number_masked
+    }
+    SALE_DETAIL {
+        int quantity
+        decimal price
+        decimal subtotal
+    }
+    CUSTOMER {
+        string dni UK
+        string email UK
+        decimal discount_percentage
+        date discount_expiry
+    }
+    CART_ITEM {
+        int quantity
+    }
